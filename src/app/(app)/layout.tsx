@@ -1,0 +1,9 @@
+import { requireSession } from "@/lib/auth";
+import { AppShell } from "@/components/app-shell";
+
+export const dynamic = "force-dynamic";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const session = await requireSession();
+  return <AppShell username={session.username}>{children}</AppShell>;
+}

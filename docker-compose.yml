@@ -1,0 +1,34 @@
+# Sobe o app + banco PostgreSQL com dados persistentes num volume.
+# Uso:  cp .env.example .env  (ajuste SESSION_SECRET)  &&  docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: abatti
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-troque-esta-senha}
+      POSTGRES_DB: abatti
+    volumes:
+      - abatti_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U abatti -d abatti"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://abatti:${POSTGRES_PASSWORD:-troque-esta-senha}@db:5432/abatti
+      SESSION_SECRET: ${SESSION_SECRET}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-AbattiMari}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Abatti09}
+    ports:
+      - "3000:3000"
+
+volumes:
+  abatti_pgdata:
