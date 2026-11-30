@@ -7,6 +7,8 @@ import {
   Banknote,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Loader2,
   Minus,
@@ -23,7 +25,7 @@ import { Portal } from "@/components/portal";
 import { useToast } from "@/components/toast";
 import { formatBRL } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
-import { addMonthsYmd, formatYmd } from "@/lib/dates";
+import { addDaysYmd, addMonthsYmd, formatYmd, monthLabel, parseYmd, shiftMonthKey, ymd } from "@/lib/dates";
 import { installmentLabel, planInstallments } from "@/lib/payment";
 import { MAX_INSTALLMENTS, MAX_ITEMS } from "@/lib/validators";
 import type { PaymentType } from "@/db/schema";
@@ -116,7 +118,7 @@ export function NewOrderForm({ today }: { today: string }) {
         {/* Cliente */}
         <Section icon={UserRound} title="Cliente">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className={paymentType === "A_COMBINAR" ? "sm:col-span-2" : undefined}>
+            <div>
               <label htmlFor="customerName" className="field-label">Nome</label>
               <input
                 id="customerName"
@@ -291,21 +293,11 @@ export function NewOrderForm({ today }: { today: string }) {
                   </div>
                   )}
 
-                  <div className={paymentType === "A_COMBINAR" ? "sm:col-span-2" : undefined}>
+                  <div className="sm:col-span-2">
                     <label className="field-label" htmlFor="firstDue">
                       {paymentType === "A_COMBINAR" ? "Data combinada" : "1º vencimento"}
                     </label>
-                    <div className="relative">
-                      <CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" strokeWidth={1.6} />
-                      <input
-                        id="firstDue"
-                        type="date"
-                        value={firstDueDate}
-                        min={today}
-                        onChange={(e) => e.target.value && setFirstDueDate(e.target.value)}
-                        className="field appearance-none pl-10"
-                      />
-                    </div>
+                    <CalendarPicker value={firstDueDate} today={today} onChange={setFirstDueDate} />
                   </div>
 
                   {paymentType === "PARCELADO" && (
@@ -442,5 +434,128 @@ function Section({
       </div>
       {children}
     </section>
+  );
+}
+
+function CalendarPicker({
+  value,
+  today,
+  onChange,
+}: {
+  value: string;
+  today: string;
+  onChange: (date: string) => void;
+}) {
+  const [visibleMonth, setVisibleMonth] = useState(value.slice(0, 7));
+  const { y, m } = parseYmd(`${visibleMonth}-01`);
+  const leadingDays = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cellCount = Math.ceil((leadingDays + daysInMonth) / 7) * 7;
+  const cells = Array.from({ length: cellCount }, (_, index) => {
+    const day = index - leadingDays + 1;
+    return day > 0 && day <= daysInMonth ? ymd(y, m, day) : null;
+  });
+  const todayMonth = today.slice(0, 7);
+  const shortcuts = [
+    { label: "Hoje", date: today },
+    { label: "Amanhã", date: addDaysYmd(today, 1) },
+    { label: "Em 7 dias", date: addDaysYmd(today, 7) },
+  ];
+
+  const selectDate = (date: string) => {
+    onChange(date);
+    setVisibleMonth(date.slice(0, 7));
+  };
+
+  return (
+    <div className="rounded-2xl border border-line bg-white p-3.5 sm:p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="eyebrow">Data selecionada</p>
+          <p className="mt-1 truncate text-[17px] font-medium tabular-nums">{formatYmd(value)}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            aria-label="Mês anterior"
+            disabled={visibleMonth <= todayMonth}
+            onClick={() => setVisibleMonth((month) => shiftMonthKey(month, -1))}
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-neutral-600 transition-colors hover:bg-mist disabled:cursor-not-allowed disabled:opacity-30"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Próximo mês"
+            onClick={() => setVisibleMonth((month) => shiftMonthKey(month, 1))}
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-neutral-600 transition-colors hover:bg-mist"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {shortcuts.map(({ label, date }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => selectDate(date)}
+            aria-pressed={value === date}
+            className={`min-h-10 rounded-xl border px-2 text-[13px] font-medium transition-colors ${
+              value === date ? "border-ink bg-ink text-white" : "border-line text-neutral-600 hover:bg-mist"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-4 flex items-center justify-between px-1">
+        <h3 className="text-[15px] font-medium capitalize">{monthLabel(visibleMonth)}</h3>
+        {visibleMonth !== todayMonth && (
+          <button
+            type="button"
+            onClick={() => setVisibleMonth(todayMonth)}
+            className="min-h-9 rounded-lg px-2 text-[12px] font-medium text-neutral-500 transition-colors hover:bg-mist hover:text-ink"
+          >
+            Este mês
+          </button>
+        )}
+      </div>
+
+      <div className="mt-2 grid grid-cols-7 gap-1 text-center">
+        {["dom", "seg", "ter", "qua", "qui", "sex", "sáb"].map((day) => (
+          <span key={day} className="py-2 text-[11px] font-medium uppercase text-neutral-400">
+            {day}
+          </span>
+        ))}
+        {cells.map((date, index) => {
+          if (!date) return <span key={`empty-${index}`} aria-hidden="true" />;
+          const day = parseYmd(date).d;
+          const selected = date === value;
+          const isToday = date === today;
+          const disabled = date < today;
+          return (
+            <button
+              key={date}
+              type="button"
+              disabled={disabled}
+              aria-label={`Selecionar ${formatYmd(date)}`}
+              aria-pressed={selected}
+              onClick={() => selectDate(date)}
+              className={`relative mx-auto flex aspect-square w-full max-w-12 items-center justify-center rounded-xl text-[14px] tabular-nums transition-colors disabled:cursor-not-allowed disabled:text-neutral-300 ${
+                selected
+                  ? "bg-ink font-semibold text-white shadow-lift"
+                  : "text-neutral-700 hover:bg-mist"
+              }`}
+            >
+              {day}
+              {isToday && !selected && <span className="absolute bottom-1 h-1 w-1 rounded-full bg-ink" />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
