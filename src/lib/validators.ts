@@ -15,8 +15,8 @@ const customerName = z.string().trim().min(2, "Informe o nome do cliente").max(1
 const phone = z
   .string()
   .trim()
-  .refine((v) => v.replace(/\D/g, "").length >= 10, "Telefone incompleto")
-  .refine((v) => v.replace(/\D/g, "").length <= 13, "Telefone inválido");
+  .refine((v) => !v || v.replace(/\D/g, "").length >= 10, "Telefone incompleto")
+  .refine((v) => !v || v.replace(/\D/g, "").length <= 13, "Telefone inválido");
 
 export const orderSchema = z
   .object({
@@ -61,5 +61,13 @@ export const customerUpdateSchema = z.object({
   phone,
   notes: z.string().trim().max(2000).optional().default(""),
 });
+
+export const paymentUpdateSchema = z
+  .object({
+    paymentType: z.enum(["A_VISTA", "ENTRADA_PARCELADO", "PARCELADO", "A_COMBINAR"]),
+    installmentCount: z.number().int().min(1).max(MAX_INSTALLMENTS),
+    paidCents: z.number().int().min(0).max(2_147_483_647),
+    firstDueDate: ymd,
+  });
 
 export const uuidSchema = z.string().uuid();

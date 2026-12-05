@@ -132,7 +132,7 @@ export function NewOrderForm({ today }: { today: string }) {
               />
             </div>
             <div>
-              <label htmlFor="phone" className="field-label">Telefone</label>
+              <label htmlFor="phone" className="field-label">Telefone (opcional)</label>
               <input
                 id="phone"
                 type="tel"

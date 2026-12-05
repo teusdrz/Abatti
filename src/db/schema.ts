@@ -78,7 +78,7 @@ export const orderItems = pgTable(
   (t) => [index("order_items_order_idx").on(t.orderId)],
 );
 
-/** number = 0 representa a ENTRADA; 1..N são as parcelas. */
+/** number = 0 representa a entrada; números negativos preservam pagamentos anteriores ao reorganizar o saldo. */
 export const installments = pgTable(
   "installments",
   {
@@ -98,15 +98,32 @@ export const installments = pgTable(
   ],
 );
 
+export const paymentReceipts = pgTable(
+  "payment_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    amountCents: integer("amount_cents").notNull(),
+    paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("payment_receipts_order_idx").on(t.orderId), index("payment_receipts_paid_at_idx").on(t.paidAt)],
+);
+
 export const ordersRelations = relations(orders, ({ many }) => ({
   items: many(orderItems),
   installments: many(installments),
+  paymentReceipts: many(paymentReceipts),
 }));
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
 }));
 export const installmentsRelations = relations(installments, ({ one }) => ({
   order: one(orders, { fields: [installments.orderId], references: [orders.id] }),
+}));
+export const paymentReceiptsRelations = relations(paymentReceipts, ({ one }) => ({
+  order: one(orders, { fields: [paymentReceipts.orderId], references: [orders.id] }),
 }));
 
 export type PaymentType = (typeof paymentType.enumValues)[number];

@@ -26,12 +26,13 @@ export async function GET(req: NextRequest) {
   const res = await db.execute(sql`
     SELECT o.number, to_char(o.created_at AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS data,
            o.customer_name, o.phone, o.payment_type, o.installment_count, o.total_cents,
-           COALESCE(SUM(i.amount_cents) FILTER (WHERE i.paid_at IS NOT NULL), 0) AS paid,
+           COALESCE((SELECT SUM(i.amount_cents) FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NOT NULL), 0)
+             + COALESCE((SELECT SUM(r.amount_cents) FROM payment_receipts r WHERE r.order_id = o.id), 0) AS paid,
            (SELECT string_agg(oi.product_name, ' | ' ORDER BY oi.position) FROM order_items oi WHERE oi.order_id = o.id) AS produtos,
            o.notes
-    FROM orders o LEFT JOIN installments i ON i.order_id = o.id
+    FROM orders o
     WHERE o.created_at >= ${start} AND o.created_at < ${end}
-    GROUP BY o.id ORDER BY o.created_at`);
+    ORDER BY o.created_at`);
 
   const header = ["Pedido", "Data", "Cliente", "Telefone", "Produtos", "Pagamento", "Parcelas", "Total (R$)", "Pago (R$)", "Em aberto (R$)", "Observação"];
   const lines = res.rows.map((r) => {

@@ -60,6 +60,28 @@ export function planInstallments(p: PaymentInput): PlannedInstallment[] {
   return plan;
 }
 
+export function planOutstandingInstallments(p: {
+  type: PaymentType;
+  totalCents: number;
+  installmentCount: number;
+  firstDueDate: string;
+  today: string;
+}): PlannedInstallment[] {
+  if (p.totalCents <= 0) return [];
+
+  const count = p.type === "A_VISTA" || p.type === "A_COMBINAR" ? 1 : p.installmentCount;
+  const firstDueDate = p.firstDueDate < p.today && p.type !== "A_VISTA" ? p.today : p.firstDueDate;
+  const anchorDay = parseYmd(firstDueDate).d;
+
+  return splitCents(p.totalCents, count).map((amountCents, index) => ({
+    number: index + 1,
+    amountCents,
+    dueDate: p.type === "A_VISTA" ? p.today : addMonthsYmd(firstDueDate, index, anchorDay),
+    paidNow: false,
+  }));
+}
+
 export function installmentLabel(n: number, count: number) {
+  if (n < 0) return "Pagamento registrado";
   return n === 0 ? "Entrada" : count === 1 && n === 1 ? "Pagamento" : `Parcela ${n}/${count}`;
 }

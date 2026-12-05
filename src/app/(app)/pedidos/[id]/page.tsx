@@ -33,6 +33,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           dueDate: i.dueDate,
           paidAt: i.paidAt ? i.paidAt.toISOString() : null,
         })),
+        receipts: order.paymentReceipts.map((r) => ({
+          id: r.id,
+          amountCents: r.amountCents,
+          paidAt: r.paidAt.toISOString(),
+        })),
       }}
     />
   );

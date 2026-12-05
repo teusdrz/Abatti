@@ -53,14 +53,14 @@ function ordersBase(today: string) {
   return sql`
     SELECT o.id, o.number, o.customer_name, o.phone, o.total_cents, o.payment_type,
            o.installment_count, o.created_at,
-           COALESCE(SUM(i.amount_cents) FILTER (WHERE i.paid_at IS NOT NULL), 0) AS paid_cents,
-           COALESCE(SUM(i.amount_cents) FILTER (WHERE i.paid_at IS NULL), 0) AS open_cents,
-           COUNT(i.id) FILTER (WHERE i.paid_at IS NULL AND i.due_date < ${today}::date) AS overdue_count,
-           to_char(MIN(i.due_date) FILTER (WHERE i.paid_at IS NULL), 'YYYY-MM-DD') AS next_due,
+           COALESCE((SELECT SUM(i.amount_cents) FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NOT NULL), 0)
+             + COALESCE((SELECT SUM(r.amount_cents) FROM payment_receipts r WHERE r.order_id = o.id), 0) AS paid_cents,
+           COALESCE((SELECT SUM(i.amount_cents) FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL), 0) AS open_cents,
+           (SELECT COUNT(*) FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL AND i.due_date < ${today}::date) AS overdue_count,
+           (SELECT to_char(MIN(i.due_date), 'YYYY-MM-DD') FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL) AS next_due,
            (SELECT oi.product_name FROM order_items oi WHERE oi.order_id = o.id ORDER BY oi.position LIMIT 1) AS first_product,
            (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count
-    FROM orders o
-    LEFT JOIN installments i ON i.order_id = o.id`;
+    FROM orders o`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -113,7 +113,8 @@ export async function getDashboard() {
         (SELECT COALESCE(SUM(total_cents),0) FROM orders WHERE created_at >= ${start} AND created_at < ${end}) AS month_sales,
         (SELECT COUNT(*) FROM orders WHERE created_at >= ${start} AND created_at < ${end}) AS month_orders,
         (SELECT COALESCE(SUM(total_cents),0) FROM orders WHERE created_at >= ${prev.start} AND created_at < ${prev.end}) AS prev_sales,
-        (SELECT COALESCE(SUM(amount_cents),0) FROM installments WHERE paid_at >= ${start} AND paid_at < ${end}) AS month_received,
+        ((SELECT COALESCE(SUM(amount_cents),0) FROM installments WHERE paid_at >= ${start} AND paid_at < ${end})
+          + (SELECT COALESCE(SUM(amount_cents),0) FROM payment_receipts WHERE paid_at >= ${start} AND paid_at < ${end})) AS month_received,
         (SELECT COALESCE(SUM(amount_cents),0) FROM installments WHERE paid_at IS NULL) AS open_total,
         (SELECT COALESCE(SUM(amount_cents),0) FROM installments WHERE paid_at IS NULL AND due_date < ${today}::date) AS overdue_total,
         (SELECT COUNT(DISTINCT order_id) FROM installments WHERE paid_at IS NULL AND due_date < ${today}::date) AS overdue_orders
@@ -126,13 +127,17 @@ export async function getDashboard() {
       ORDER BY i.due_date ASC LIMIT 8`),
     db.execute(sql`${installmentSelect}
       WHERE i.paid_at IS NOT NULL
-      ORDER BY i.paid_at DESC LIMIT 6`),
+      UNION ALL
+      SELECT r.id AS installment_id, r.order_id, o.number AS order_number, o.customer_name, o.phone,
+             -1 AS number, o.installment_count, r.amount_cents,
+             to_char(r.paid_at::date, 'YYYY-MM-DD') AS due_date, r.paid_at
+      FROM payment_receipts r JOIN orders o ON o.id = r.order_id
+      ORDER BY paid_at DESC LIMIT 6`),
     db.execute(sql`${ordersBase(today)}
-      GROUP BY o.id
-      HAVING COALESCE(SUM(i.amount_cents) FILTER (WHERE i.paid_at IS NULL), 0) > 0
+      WHERE EXISTS (SELECT 1 FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL)
       ORDER BY o.created_at DESC LIMIT 6`),
     db.execute(sql`${ordersBase(today)}
-      GROUP BY o.id ORDER BY o.created_at DESC LIMIT 6`),
+      ORDER BY o.created_at DESC LIMIT 6`),
   ]);
 
   const t = totals.rows[0] as Record<string, unknown>;
@@ -180,20 +185,22 @@ export async function listOrders(opts: { q?: string; status?: string; page?: num
     if (/^#?\d{1,9}$/.test(q)) parts.push(sql`o.number = ${Number(q.replace("#", ""))}`);
     where.push(sql`(${sql.join(parts, sql` OR `)})`);
   }
+  if (opts.status === "pago")
+    where.push(sql`NOT EXISTS (SELECT 1 FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL)`);
+  if (opts.status === "pendente")
+    where.push(
+      sql`EXISTS (SELECT 1 FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL AND i.due_date < ${today}::date)`,
+    );
+  if (opts.status === "atrasado")
+    where.push(
+      sql`EXISTS (SELECT 1 FROM installments i WHERE i.order_id = o.id AND i.paid_at IS NULL AND i.due_date < ${today}::date)`,
+    );
   const whereSql = where.length ? sql`WHERE ${sql.join(where, sql` AND `)}` : sql.empty();
-
-  const open = sql`COALESCE(SUM(i.amount_cents) FILTER (WHERE i.paid_at IS NULL), 0)`;
-  const late = sql`COUNT(i.id) FILTER (WHERE i.paid_at IS NULL AND i.due_date < ${today}::date)`;
-  let having = sql.empty();
-  if (opts.status === "pago") having = sql`HAVING ${open} = 0`;
-  if (opts.status === "pendente") having = sql`HAVING ${open} > 0 AND ${late} = 0`;
-  if (opts.status === "atrasado") having = sql`HAVING ${late} > 0`;
 
   const res = await db.execute(sql`
     ${ordersBase(today)}
     ${whereSql}
-    GROUP BY o.id
-    ${having}
     ORDER BY o.created_at DESC
     LIMIT ${PAGE_SIZE + 1} OFFSET ${(page - 1) * PAGE_SIZE}`);
 
@@ -212,6 +219,7 @@ export async function getOrder(id: string) {
     with: {
       items: { orderBy: asc(schema.orderItems.position) },
       installments: { orderBy: asc(schema.installments.number) },
+      paymentReceipts: { orderBy: asc(schema.paymentReceipts.paidAt) },
     },
   });
   return order ?? null;
@@ -243,19 +251,24 @@ export async function getMonthReport(monthKey: string) {
       ), r AS (
         SELECT to_char(paid_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS m,
                SUM(amount_cents) AS received
-        FROM installments WHERE paid_at >= ${historyStart} AND paid_at < ${end} GROUP BY 1
+        FROM (
+          SELECT paid_at, amount_cents FROM installments WHERE paid_at >= ${historyStart} AND paid_at < ${end}
+          UNION ALL
+          SELECT paid_at, amount_cents FROM payment_receipts WHERE paid_at >= ${historyStart} AND paid_at < ${end}
+        ) receipts
+        GROUP BY 1
       )
       SELECT COALESCE(s.m, r.m) AS m, COALESCE(s.sales,0) AS sales, COALESCE(s.orders,0) AS orders,
              COALESCE(r.received,0) AS received
       FROM s FULL OUTER JOIN r ON r.m = s.m
       ORDER BY 1 DESC`),
     db.execute(sql`
-      SELECT COALESCE(SUM(amount_cents),0) AS received
-      FROM installments WHERE paid_at >= ${start} AND paid_at < ${end}`),
+      SELECT (SELECT COALESCE(SUM(amount_cents),0) FROM installments WHERE paid_at >= ${start} AND paid_at < ${end})
+           + (SELECT COALESCE(SUM(amount_cents),0) FROM payment_receipts WHERE paid_at >= ${start} AND paid_at < ${end}) AS received`),
     db.execute(sql`
       ${ordersBase(today)}
       WHERE o.created_at >= ${start} AND o.created_at < ${end}
-      GROUP BY o.id ORDER BY o.created_at DESC LIMIT 500`),
+      ORDER BY o.created_at DESC LIMIT 500`),
   ]);
 
   const s = summary.rows[0] as Record<string, unknown>;
