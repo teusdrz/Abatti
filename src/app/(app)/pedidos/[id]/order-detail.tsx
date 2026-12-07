@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -38,7 +38,7 @@ import { dueLabel, formatDateTime, formatYmd } from "@/lib/dates";
 import { PAYMENT_LABEL, installmentLabel } from "@/lib/payment";
 import { firstName, formatPhone, whatsappLink } from "@/lib/phone";
 import type { PaymentType } from "@/db/schema";
-import { MAX_INSTALLMENTS } from "@/lib/validators";
+import { MAX_INSTALLMENTS, MAX_ITEMS } from "@/lib/validators";
 
 type Detail = {
   id: string;
@@ -377,7 +377,11 @@ function EditProducts({
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  const [items, setItems] = useState(order.items.map((item) => ({ ...item })));
+  type EditableProduct = { key: string; id?: string; productName: string; amountCents: number };
+  const [items, setItems] = useState<EditableProduct[]>(() =>
+    order.items.map((item) => ({ ...item, key: item.id })),
+  );
+  const nextKey = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
@@ -389,50 +393,76 @@ function EditProducts({
         event.preventDefault();
         setError(null);
         start(async () => {
-          const result = await updateProductsAction(
-            order.id,
-            items.map(({ id, productName, amountCents }) => ({ id, productName, amountCents })),
-          );
+          const result = await updateProductsAction(order.id, {
+            originalItemIds: order.items.map((item) => item.id),
+            items: items.map(({ id, productName, amountCents }) => ({
+              ...(id ? { id } : {}),
+              productName,
+              amountCents,
+            })),
+          });
           if (result.ok) onSaved();
           else setError(result.error);
         });
       }}
     >
       <p className="text-[12px] leading-relaxed text-muted">
-        Os dados só serão alterados ao salvar. Corrigir valores atualiza o total e recalcula as parcelas em aberto, mantendo os pagamentos registrados.
+        Adicione ou remova produtos sem alterar os dados salvos até tocar em Salvar. O total e as parcelas em aberto serão recalculados, mantendo os pagamentos registrados. Limite de {MAX_ITEMS} produtos.
       </p>
       <ul className="space-y-3">
         {items.map((item, index) => (
-          <li key={item.id} className="grid grid-cols-[1fr_8.5rem] items-end gap-2">
+          <li key={item.key} className="grid grid-cols-[1fr_8.5rem_auto] items-end gap-2">
             <div className="min-w-0">
-              <label className="field-label" htmlFor={`product-name-${item.id}`}>Produto {index + 1}</label>
+              <label className="field-label" htmlFor={`product-name-${item.key}`}>Produto {index + 1}</label>
               <input
-                id={`product-name-${item.id}`}
+                id={`product-name-${item.key}`}
                 value={item.productName}
                 maxLength={160}
                 onChange={(event) =>
                   setItems((current) =>
-                    current.map((entry) => entry.id === item.id ? { ...entry, productName: event.target.value } : entry),
+                    current.map((entry) => entry.key === item.key ? { ...entry, productName: event.target.value } : entry),
                   )
                 }
                 className="field"
               />
             </div>
             <div>
-              <label className="field-label" htmlFor={`product-value-${item.id}`}>Valor</label>
+              <label className="field-label" htmlFor={`product-value-${item.key}`}>Valor</label>
               <MoneyInput
-                id={`product-value-${item.id}`}
+                id={`product-value-${item.key}`}
                 value={item.amountCents}
                 onChange={(amountCents) =>
                   setItems((current) =>
-                    current.map((entry) => entry.id === item.id ? { ...entry, amountCents } : entry),
+                    current.map((entry) => entry.key === item.key ? { ...entry, amountCents } : entry),
                   )
                 }
               />
             </div>
+            <button
+              type="button"
+              disabled={items.length === 1}
+              onClick={() => setItems((current) => current.filter((entry) => entry.key !== item.key))}
+              title={items.length === 1 ? "O pedido precisa ter ao menos um produto" : "Excluir produto"}
+              aria-label={`Excluir produto ${index + 1}`}
+              className="btn-ghost btn-sm mb-0.5 h-12 w-10 justify-center px-0 text-neutral-500 hover:text-alert disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trash2 className="h-4 w-4" strokeWidth={1.6} />
+            </button>
           </li>
         ))}
       </ul>
+      {items.length < MAX_ITEMS && (
+        <button
+          type="button"
+          onClick={() => setItems((current) => current.length >= MAX_ITEMS ? current : [
+            ...current,
+            { key: `new-${nextKey.current++}`, productName: "", amountCents: 0 },
+          ])}
+          className="btn-outline w-full"
+        >
+          <Plus className="h-4 w-4" /> Adicionar produto
+        </button>
+      )}
       <div className="flex items-baseline justify-between border-t border-line/80 pt-3">
         <span className="text-[12px] uppercase tracking-[0.16em] text-muted">Novo total</span>
         <span className="money text-[24px] font-semibold">{formatBRL(totalCents)}</span>

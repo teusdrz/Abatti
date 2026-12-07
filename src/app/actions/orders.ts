@@ -271,7 +271,7 @@ export async function updateProductsAction(
 
   const parsed = productItemsUpdateSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos" };
-  const items = parsed.data;
+  const { items, originalItemIds } = parsed.data;
   const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
 
   try {
@@ -295,11 +295,16 @@ export async function updateProductsAction(
         .orderBy(asc(schema.orderItems.position))
         .for("update");
       if (
-        existingItems.length !== items.length ||
-        existingItems.some((item, index) => item.id !== items[index]?.id)
+        existingItems.length !== originalItemIds.length ||
+        existingItems.some((item, index) => item.id !== originalItemIds[index])
       ) {
         return { ok: false as const, error: "A lista de produtos foi alterada. Atualize a página e tente novamente." };
       }
+      const existingIds = new Set(existingItems.map((item) => item.id));
+      if (items.some((item) => item.id && !existingIds.has(item.id))) {
+        return { ok: false as const, error: "A lista de produtos foi alterada. Atualize a página e tente novamente." };
+      }
+      const submittedIds = new Set(items.flatMap((item) => item.id ? [item.id] : []));
 
       const paidInstallments = await tx
         .select({
@@ -330,15 +335,36 @@ export async function updateProductsAction(
         return { ok: false as const, error: "O total dos produtos não pode ser menor que o valor já recebido" };
       }
 
+      const balance = totalCents - paidCents;
+      const count = Math.min(
+        MAX_INSTALLMENTS,
+        balance,
+        Math.max(1, openInstallments.length || order.installmentCount),
+      );
+
+      for (const item of existingItems) {
+        if (!submittedIds.has(item.id)) {
+          await tx.delete(schema.orderItems).where(eq(schema.orderItems.id, item.id));
+        }
+      }
+
       for (const [position, item] of items.entries()) {
-        await tx
-          .update(schema.orderItems)
-          .set({ productName: item.productName, amountCents: item.amountCents, position })
-          .where(and(eq(schema.orderItems.id, item.id), eq(schema.orderItems.orderId, orderId)));
+        if (item.id) {
+          await tx
+            .update(schema.orderItems)
+            .set({ productName: item.productName, amountCents: item.amountCents, position })
+            .where(and(eq(schema.orderItems.id, item.id), eq(schema.orderItems.orderId, orderId)));
+        } else {
+          await tx.insert(schema.orderItems).values({
+            orderId,
+            productName: item.productName,
+            amountCents: item.amountCents,
+            position,
+          });
+        }
       }
 
       if (totalCents !== order.totalCents) {
-        const balance = totalCents - paidCents;
         if (balance > 0) {
           for (const [index, installment] of paidInstallments.entries()) {
             await tx
@@ -359,10 +385,6 @@ export async function updateProductsAction(
           .where(and(eq(schema.installments.orderId, orderId), isNull(schema.installments.paidAt)));
 
         if (balance > 0) {
-          const count = Math.min(
-            MAX_INSTALLMENTS,
-            Math.max(1, openInstallments.length || order.installmentCount),
-          );
           const today = todayYmd();
           const plan = planOutstandingInstallments({
             type: order.paymentType,
