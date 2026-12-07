@@ -71,3 +71,24 @@ export const paymentUpdateSchema = z
   });
 
 export const uuidSchema = z.string().uuid();
+
+export const productItemsUpdateSchema = z
+  .array(
+    z.object({
+      id: uuidSchema,
+      productName: z.string().trim().min(1, "Informe o produto").max(160),
+      amountCents: z.number().int().positive("Informe o valor").max(2_147_483_647),
+    }),
+  )
+  .min(1, "O pedido precisa ter ao menos um produto")
+  .max(MAX_ITEMS, `Máximo de ${MAX_ITEMS} produtos por pedido`)
+  .superRefine((items, ctx) => {
+    if (new Set(items.map((item) => item.id)).size !== items.length) {
+      ctx.addIssue({ code: "custom", message: "Produto duplicado" });
+    }
+    if (items.reduce((sum, item) => sum + item.amountCents, 0) > 2_147_483_647) {
+      ctx.addIssue({ code: "custom", message: "O total dos produtos excede o limite permitido" });
+    }
+  });
+
+export type ProductItemsUpdateInput = z.input<typeof productItemsUpdateSchema>;

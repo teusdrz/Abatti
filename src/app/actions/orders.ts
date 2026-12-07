@@ -8,10 +8,13 @@ import { todayYmd } from "@/lib/dates";
 import { planInstallments, planOutstandingInstallments } from "@/lib/payment";
 import {
   customerUpdateSchema,
+  MAX_INSTALLMENTS,
   orderSchema,
   paymentUpdateSchema,
+  productItemsUpdateSchema,
   uuidSchema,
   type OrderInput,
+  type ProductItemsUpdateInput,
 } from "@/lib/validators";
 
 export type ActionResult<T = void> =
@@ -257,6 +260,153 @@ export async function updateCustomerAction(
     .where(eq(schema.orders.id, orderId));
   refresh();
   return { ok: true };
+}
+
+export async function updateProductsAction(
+  orderId: string,
+  input: ProductItemsUpdateInput,
+): Promise<ActionResult> {
+  await requireSession();
+  if (!uuidSchema.safeParse(orderId).success) return { ok: false, error: "Pedido inválido" };
+
+  const parsed = productItemsUpdateSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos" };
+  const items = parsed.data;
+  const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [order] = await tx
+        .select({
+          id: schema.orders.id,
+          totalCents: schema.orders.totalCents,
+          paymentType: schema.orders.paymentType,
+          installmentCount: schema.orders.installmentCount,
+        })
+        .from(schema.orders)
+        .where(eq(schema.orders.id, orderId))
+        .for("update");
+      if (!order) return { ok: false as const, error: "Pedido não encontrado" };
+
+      const existingItems = await tx
+        .select({ id: schema.orderItems.id })
+        .from(schema.orderItems)
+        .where(eq(schema.orderItems.orderId, orderId))
+        .orderBy(asc(schema.orderItems.position))
+        .for("update");
+      if (
+        existingItems.length !== items.length ||
+        existingItems.some((item, index) => item.id !== items[index]?.id)
+      ) {
+        return { ok: false as const, error: "A lista de produtos foi alterada. Atualize a página e tente novamente." };
+      }
+
+      const paidInstallments = await tx
+        .select({
+          id: schema.installments.id,
+          paidAt: schema.installments.paidAt,
+          amountCents: schema.installments.amountCents,
+        })
+        .from(schema.installments)
+        .where(and(eq(schema.installments.orderId, orderId), sql`${schema.installments.paidAt} IS NOT NULL`))
+        .orderBy(asc(schema.installments.paidAt), asc(schema.installments.id))
+        .for("update");
+      const openInstallments = await tx
+        .select({
+          id: schema.installments.id,
+          dueDate: schema.installments.dueDate,
+        })
+        .from(schema.installments)
+        .where(and(eq(schema.installments.orderId, orderId), isNull(schema.installments.paidAt)))
+        .orderBy(asc(schema.installments.dueDate), asc(schema.installments.number))
+        .for("update");
+      const [receiptTotal] = await tx
+        .select({ total: sql<number>`COALESCE(SUM(${schema.paymentReceipts.amountCents}), 0)` })
+        .from(schema.paymentReceipts)
+        .where(eq(schema.paymentReceipts.orderId, orderId));
+      const paidCents =
+        paidInstallments.reduce((sum, installment) => sum + installment.amountCents, 0) + Number(receiptTotal.total);
+      if (totalCents < paidCents) {
+        return { ok: false as const, error: "O total dos produtos não pode ser menor que o valor já recebido" };
+      }
+
+      for (const [position, item] of items.entries()) {
+        await tx
+          .update(schema.orderItems)
+          .set({ productName: item.productName, amountCents: item.amountCents, position })
+          .where(and(eq(schema.orderItems.id, item.id), eq(schema.orderItems.orderId, orderId)));
+      }
+
+      if (totalCents !== order.totalCents) {
+        const balance = totalCents - paidCents;
+        if (balance > 0) {
+          for (const [index, installment] of paidInstallments.entries()) {
+            await tx
+              .update(schema.installments)
+              .set({ number: -1_000_000_000 + index })
+              .where(eq(schema.installments.id, installment.id));
+          }
+          for (const [index, installment] of paidInstallments.entries()) {
+            await tx
+              .update(schema.installments)
+              .set({ number: -(index + 1) })
+              .where(eq(schema.installments.id, installment.id));
+          }
+        }
+
+        await tx
+          .delete(schema.installments)
+          .where(and(eq(schema.installments.orderId, orderId), isNull(schema.installments.paidAt)));
+
+        if (balance > 0) {
+          const count = Math.min(
+            MAX_INSTALLMENTS,
+            Math.max(1, openInstallments.length || order.installmentCount),
+          );
+          const today = todayYmd();
+          const plan = planOutstandingInstallments({
+            type: order.paymentType,
+            totalCents: balance,
+            installmentCount: count,
+            firstDueDate: openInstallments[0]?.dueDate ?? today,
+            today,
+          });
+          await tx.insert(schema.installments).values(
+            plan.map((installment) => ({
+              orderId,
+              number: installment.number,
+              amountCents: installment.amountCents,
+              dueDate: installment.dueDate,
+              paidAt: null,
+            })),
+          );
+          await tx
+            .update(schema.orders)
+            .set({ totalCents, installmentCount: count, updatedAt: new Date() })
+            .where(eq(schema.orders.id, orderId));
+        } else {
+          await tx
+            .update(schema.orders)
+            .set({ totalCents, updatedAt: new Date() })
+            .where(eq(schema.orders.id, orderId));
+        }
+      } else {
+        await tx
+          .update(schema.orders)
+          .set({ updatedAt: new Date() })
+          .where(eq(schema.orders.id, orderId));
+      }
+
+      return { ok: true as const };
+    });
+
+    if (!result.ok) return result;
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("[updateProducts]", err);
+    return { ok: false, error: "Não foi possível atualizar os produtos. Tente novamente." };
+  }
 }
 
 export async function deleteOrderAction(orderId: string): Promise<ActionResult> {

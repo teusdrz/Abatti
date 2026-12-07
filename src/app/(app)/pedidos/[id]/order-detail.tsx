@@ -27,6 +27,7 @@ import {
   toggleInstallmentAction,
   updateCustomerAction,
   updatePaymentAction,
+  updateProductsAction,
 } from "@/app/actions/orders";
 import { useToast } from "@/components/toast";
 import { Portal } from "@/components/portal";
@@ -61,6 +62,7 @@ export function OrderDetail({ order, today }: { order: Detail; today: string }) 
   const [, start] = useTransition();
   const [editing, setEditing] = useState(false);
   const [editingPayment, setEditingPayment] = useState(false);
+  const [editingProducts, setEditingProducts] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const paid =
@@ -175,22 +177,50 @@ export function OrderDetail({ order, today }: { order: Detail; today: string }) 
           </Card>
 
           {/* Produtos */}
-          <Card icon={ShoppingBag} title="Produtos" action={<span className="text-[12px] text-muted">{order.items.length} {order.items.length === 1 ? "item" : "itens"}</span>}>
-            <ul className="-my-1">
-              {order.items.map((it, idx) => (
-                <li key={it.id} className="flex items-center justify-between gap-4 border-b border-line/60 py-3 last:border-0">
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span className="w-5 shrink-0 text-[12px] tabular-nums text-neutral-400">{String(idx + 1).padStart(2, "0")}</span>
-                    <span className="truncate text-[15px]">{it.productName}</span>
-                  </span>
-                  <span className="shrink-0 text-[15px] font-medium tabular-nums">{formatBRL(it.amountCents)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-3 flex items-baseline justify-between border-t border-line/80 pt-3">
-              <span className="text-[12px] uppercase tracking-[0.16em] text-muted">Total</span>
-              <span className="money text-[26px] font-semibold">{formatBRL(order.totalCents)}</span>
-            </div>
+          <Card
+            icon={ShoppingBag}
+            title="Produtos"
+            action={
+              <div className="flex items-center gap-2">
+                <span className="text-[12px] text-muted">{order.items.length} {order.items.length === 1 ? "item" : "itens"}</span>
+                {!editingProducts && (
+                  <button onClick={() => setEditingProducts(true)} className="btn-ghost btn-sm -mr-2">
+                    <PencilLine className="h-4 w-4" strokeWidth={1.6} /> Editar
+                  </button>
+                )}
+              </div>
+            }
+          >
+            {editingProducts ? (
+              <EditProducts
+                key="products-edit"
+                order={order}
+                onCancel={() => setEditingProducts(false)}
+                onSaved={() => {
+                  setEditingProducts(false);
+                  toast("Produtos atualizados");
+                  router.refresh();
+                }}
+              />
+            ) : (
+              <>
+                <ul className="-my-1">
+                  {order.items.map((it, idx) => (
+                    <li key={it.id} className="flex items-center justify-between gap-4 border-b border-line/60 py-3 last:border-0">
+                      <span className="flex min-w-0 items-center gap-3">
+                        <span className="w-5 shrink-0 text-[12px] tabular-nums text-neutral-400">{String(idx + 1).padStart(2, "0")}</span>
+                        <span className="truncate text-[15px]">{it.productName}</span>
+                      </span>
+                      <span className="shrink-0 text-[15px] font-medium tabular-nums">{formatBRL(it.amountCents)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex items-baseline justify-between border-t border-line/80 pt-3">
+                  <span className="text-[12px] uppercase tracking-[0.16em] text-muted">Total</span>
+                  <span className="money text-[26px] font-semibold">{formatBRL(order.totalCents)}</span>
+                </div>
+              </>
+            )}
           </Card>
         </div>
 
@@ -335,6 +365,86 @@ export function OrderDetail({ order, today }: { order: Detail; today: string }) 
       </AnimatePresence>
       </Portal>
     </div>
+  );
+}
+
+function EditProducts({
+  order,
+  onCancel,
+  onSaved,
+}: {
+  order: Detail;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const [items, setItems] = useState(order.items.map((item) => ({ ...item })));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setError(null);
+        start(async () => {
+          const result = await updateProductsAction(
+            order.id,
+            items.map(({ id, productName, amountCents }) => ({ id, productName, amountCents })),
+          );
+          if (result.ok) onSaved();
+          else setError(result.error);
+        });
+      }}
+    >
+      <p className="text-[12px] leading-relaxed text-muted">
+        Os dados só serão alterados ao salvar. Corrigir valores atualiza o total e recalcula as parcelas em aberto, mantendo os pagamentos registrados.
+      </p>
+      <ul className="space-y-3">
+        {items.map((item, index) => (
+          <li key={item.id} className="grid grid-cols-[1fr_8.5rem] items-end gap-2">
+            <div className="min-w-0">
+              <label className="field-label" htmlFor={`product-name-${item.id}`}>Produto {index + 1}</label>
+              <input
+                id={`product-name-${item.id}`}
+                value={item.productName}
+                maxLength={160}
+                onChange={(event) =>
+                  setItems((current) =>
+                    current.map((entry) => entry.id === item.id ? { ...entry, productName: event.target.value } : entry),
+                  )
+                }
+                className="field"
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor={`product-value-${item.id}`}>Valor</label>
+              <MoneyInput
+                id={`product-value-${item.id}`}
+                value={item.amountCents}
+                onChange={(amountCents) =>
+                  setItems((current) =>
+                    current.map((entry) => entry.id === item.id ? { ...entry, amountCents } : entry),
+                  )
+                }
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-baseline justify-between border-t border-line/80 pt-3">
+        <span className="text-[12px] uppercase tracking-[0.16em] text-muted">Novo total</span>
+        <span className="money text-[24px] font-semibold">{formatBRL(totalCents)}</span>
+      </div>
+      {error && <p className="text-[13px] text-alert">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" disabled={pending} className="btn-primary btn-sm">
+          {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Salvar produtos
+        </button>
+      </div>
+    </form>
   );
 }
 

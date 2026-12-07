@@ -14,7 +14,7 @@ Configure `ADMIN_USERNAME` e `ADMIN_PASSWORD` no ambiente antes do primeiro logi
 | **Início** | Faturamento do mês ao vivo (atualiza sozinho a cada 20 s e quando você volta para o app), recebido no mês, a receber, em atraso, **alertas** de parcelas vencidas e que vencem nos próximos 5 dias (com botão de WhatsApp para lembrar a cliente e botão para marcar como recebido), últimos pagamentos, pendentes e últimas vendas. |
 | **Novo pedido** | Nome, telefone (com máscara), produtos com valor ao lado (o primeiro aparece pronto e o "Adicionar mais produto" fica mais claro embaixo; até 50 produtos por pedido), forma de pagamento (**à vista**, **com entrada + parcelas** ou **parcelado**), número de parcelas, data do 1º vencimento, observação. A data do pedido é automática e o plano de parcelas aparece antes de salvar. |
 | **Pedidos** | Lista com busca (nome, telefone, produto ou nº do pedido) e filtros: todos, pendentes, atrasados e pagos. |
-| **Detalhe do pedido** | Produtos, parcelas com botão de "pago"/"desfazer", quitar tudo, editar dados da cliente, ligar, WhatsApp e excluir. |
+| **Detalhe do pedido** | Editar nomes e valores dos produtos sem excluir itens; correções de valor atualizam o total e recalculam parcelas em aberto, preservando pagamentos registrados. Também mostra parcelas com botão de "pago"/"desfazer", quitar tudo, editar dados da cliente, ligar, WhatsApp e excluir. |
 | **Faturamento** | Fechamento do mês (total vendido, pedidos, ticket médio, recebido, a receber), divisão por forma de pagamento, pedidos do mês, os últimos 12 meses e botão **Exportar** (planilha CSV que abre no Excel ou no Google Planilhas). |
 
 ## Tecnologia
