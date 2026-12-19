@@ -50,6 +50,7 @@ export const orders = pgTable(
     number: integer("number").generatedAlwaysAsIdentity().notNull().unique(),
     customerName: text("customer_name").notNull(),
     phone: text("phone").notNull(),
+    seller: text("seller"),
     notes: text("notes"),
     totalCents: integer("total_cents").notNull(),
     paymentType: paymentType("payment_type").notNull(),

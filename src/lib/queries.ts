@@ -168,12 +168,18 @@ export async function getDashboard() {
 
 export const PAGE_SIZE = 20;
 
-export async function listOrders(opts: { q?: string; status?: string; page?: number }) {
+export async function listOrders(opts: { q?: string; status?: string; date?: string; page?: number }) {
   const today = todayYmd();
   const page = Math.max(1, opts.page ?? 1);
   const q = (opts.q ?? "").trim().slice(0, 80);
 
   const where: SQL[] = [];
+  if (opts.date) {
+    where.push(
+      sql`o.created_at >= (${opts.date}::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+          AND o.created_at < ((${opts.date}::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')`,
+    );
+  }
   if (q) {
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const digits = q.replace(/\D/g, "");

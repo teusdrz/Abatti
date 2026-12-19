@@ -27,7 +27,7 @@ import { formatBRL } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 import { addDaysYmd, addMonthsYmd, formatYmd, monthLabel, parseYmd, shiftMonthKey, ymd } from "@/lib/dates";
 import { installmentLabel, planInstallments } from "@/lib/payment";
-import { MAX_INSTALLMENTS, MAX_ITEMS } from "@/lib/validators";
+import { MAX_INSTALLMENTS, MAX_ITEMS, SELLERS } from "@/lib/validators";
 import type { PaymentType } from "@/db/schema";
 
 type Item = { key: number; productName: string; amountCents: number };
@@ -50,6 +50,7 @@ export function NewOrderForm({ today }: { today: string }) {
 
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
+  const [seller, setSeller] = useState("");
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<Item[]>([{ key: 0, productName: "", amountCents: 0 }]);
   const [paymentType, setPaymentType] = useState<PaymentType>("A_VISTA");
@@ -94,6 +95,7 @@ export function NewOrderForm({ today }: { today: string }) {
       const res = await createOrderAction({
         customerName,
         phone,
+        seller: SELLERS.find((name) => name === seller) ?? null,
         notes,
         items: filled.map(({ productName, amountCents }) => ({ productName, amountCents })),
         paymentType,
@@ -143,6 +145,18 @@ export function NewOrderForm({ today }: { today: string }) {
                 autoComplete="off"
                 className={`field ${fieldErr("phone") ? "field-error" : ""}`}
               />
+            </div>
+            <div>
+              <label htmlFor="seller" className="field-label">Vendedor (opcional)</label>
+              <select
+                id="seller"
+                value={seller}
+                onChange={(e) => setSeller(e.target.value)}
+                className="field"
+              >
+                <option value="">Selecione</option>
+                {SELLERS.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
             </div>
           </div>
         </Section>

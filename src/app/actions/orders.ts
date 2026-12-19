@@ -58,6 +58,7 @@ export async function createOrderAction(input: OrderInput): Promise<ActionResult
         .values({
           customerName: v.customerName,
           phone: v.phone,
+          seller: v.seller,
           notes: v.notes || null,
           totalCents,
           paymentType: v.paymentType,
@@ -243,7 +244,7 @@ export async function payAllAction(orderId: string): Promise<ActionResult> {
 
 export async function updateCustomerAction(
   orderId: string,
-  input: { customerName: string; phone: string; notes?: string },
+  input: { customerName: string; phone: string; seller: string | null; notes?: string },
 ): Promise<ActionResult> {
   await requireSession();
   if (!uuidSchema.safeParse(orderId).success) return { ok: false, error: "Pedido inválido" };
@@ -254,6 +255,7 @@ export async function updateCustomerAction(
     .set({
       customerName: parsed.data.customerName,
       phone: parsed.data.phone,
+      seller: parsed.data.seller,
       notes: parsed.data.notes || null,
       updatedAt: new Date(),
     })

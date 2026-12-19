@@ -3,23 +3,26 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plus, SearchX } from "lucide-react";
 import { listOrders } from "@/lib/queries";
 import { EmptyState, OrderListItem, PageHeader } from "@/components/ui";
+import { isValidYmd } from "@/lib/dates";
 import { OrdersFilters } from "./filters";
 
 export const metadata: Metadata = { title: "Pedidos" };
 export const dynamic = "force-dynamic";
 
-type SP = Promise<{ q?: string; status?: string; page?: string }>;
+type SP = Promise<{ q?: string; status?: string; date?: string; page?: string }>;
 
 export default async function OrdersPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const status = ["pendente", "atrasado", "pago"].includes(sp.status ?? "") ? sp.status : undefined;
+  const date = isValidYmd(sp.date) ? sp.date : undefined;
   const page = Math.max(1, Number(sp.page) || 1);
-  const { rows, hasMore } = await listOrders({ q: sp.q, status, page });
+  const { rows, hasMore } = await listOrders({ q: sp.q, status, date, page });
 
   const link = (p: number) => {
     const u = new URLSearchParams();
     if (sp.q) u.set("q", sp.q);
     if (status) u.set("status", status);
+    if (date) u.set("date", date);
     if (p > 1) u.set("page", String(p));
     const s = u.toString();
     return `/pedidos${s ? `?${s}` : ""}`;
@@ -34,14 +37,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: SP })
         </Link>
       </PageHeader>
 
-      <OrdersFilters q={sp.q ?? ""} status={status ?? "todos"} />
+      <OrdersFilters q={sp.q ?? ""} status={status ?? "todos"} date={date} />
 
       <div className="card mt-5 divide-y divide-line/70 overflow-hidden">
         {rows.length === 0 ? (
           <EmptyState
             icon={SearchX}
-            title={sp.q || status ? "Nenhum pedido encontrado" : "Nenhum pedido ainda"}
-            text={sp.q || status ? "Tente outro nome, telefone ou filtro." : "Cadastre o primeiro pedido para começar."}
+            title={sp.q || status || date ? "Nenhum pedido encontrado" : "Nenhum pedido ainda"}
+            text={sp.q || status || date ? "Tente outro nome, telefone, data ou filtro." : "Cadastre o primeiro pedido para começar."}
           />
         ) : (
           rows.map((o) => <OrderListItem key={o.id} order={o} showOpen={status === "pendente" || status === "atrasado"} />)

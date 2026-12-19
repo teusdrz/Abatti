@@ -38,6 +38,12 @@ function daysInMonth(y: number, m: number) {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
+export function isValidYmd(value: string | undefined): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const { y, m, d } = parseYmd(value);
+  return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+}
+
 /** Soma meses mantendo o dia (31/01 + 1 mês = 28/02 ou 29/02). */
 export function addMonthsYmd(base: string, months: number, anchorDay?: number): string {
   const { y, m, d } = parseYmd(base);

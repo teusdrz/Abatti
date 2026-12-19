@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const MAX_ITEMS = 50;
 export const MAX_INSTALLMENTS = 36;
+export const SELLERS = ["Mary", "Flavia"] as const;
 const MAX_CENTS = 100_000_000_00; // R$ 100 milhões por item (limite de sanidade)
 
 export const loginSchema = z.object({
@@ -22,6 +23,7 @@ export const orderSchema = z
   .object({
     customerName,
     phone,
+    seller: z.enum(SELLERS).nullable().optional().default(null),
     notes: z.string().trim().max(2000).optional().default(""),
     items: z
       .array(
@@ -59,6 +61,7 @@ export type OrderInput = z.input<typeof orderSchema>;
 export const customerUpdateSchema = z.object({
   customerName,
   phone,
+  seller: z.enum(SELLERS).nullable().optional().default(null),
   notes: z.string().trim().max(2000).optional().default(""),
 });
 

@@ -12,17 +12,18 @@ const TABS = [
   { key: "pago", label: "Pagos" },
 ];
 
-export function OrdersFilters({ q, status }: { q: string; status: string }) {
+export function OrdersFilters({ q, status, date }: { q: string; status: string; date?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [value, setValue] = useState(q);
   const [pending, start] = useTransition();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const go = (nextQ: string, nextStatus: string) => {
+  const go = (nextQ: string, nextStatus: string, nextDate = date) => {
     const u = new URLSearchParams();
     if (nextQ.trim()) u.set("q", nextQ.trim());
     if (nextStatus !== "todos") u.set("status", nextStatus);
+    if (nextDate) u.set("date", nextDate);
     const s = u.toString();
     start(() => router.replace(`${pathname}${s ? `?${s}` : ""}`, { scroll: false }));
   };
@@ -62,6 +63,28 @@ export function OrdersFilters({ q, status }: { q: string; status: string }) {
             </button>
           ) : null}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-full max-w-[240px]">
+          <label htmlFor="orders-date" className="field-label">Data dos pedidos</label>
+          <input
+            id="orders-date"
+            type="date"
+            value={date ?? ""}
+            onChange={(e) => go(value, status, e.target.value || undefined)}
+            className="field h-11"
+          />
+        </div>
+        {date && (
+          <button
+            type="button"
+            onClick={() => go(value, status, undefined)}
+            className="btn-ghost btn-sm mb-0.5"
+          >
+            Limpar data
+          </button>
+        )}
       </div>
 
       <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">

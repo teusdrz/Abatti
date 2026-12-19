@@ -38,13 +38,14 @@ import { dueLabel, formatDateTime, formatYmd } from "@/lib/dates";
 import { PAYMENT_LABEL, installmentLabel } from "@/lib/payment";
 import { firstName, formatPhone, whatsappLink } from "@/lib/phone";
 import type { PaymentType } from "@/db/schema";
-import { MAX_INSTALLMENTS, MAX_ITEMS } from "@/lib/validators";
+import { MAX_INSTALLMENTS, MAX_ITEMS, SELLERS } from "@/lib/validators";
 
 type Detail = {
   id: string;
   number: number;
   customerName: string;
   phone: string;
+  seller: string | null;
   notes: string;
   totalCents: number;
   paymentType: PaymentType;
@@ -161,6 +162,9 @@ export function OrderDetail({ order, today }: { order: Detail; today: string }) 
                     )}
                     {!order.phone && <span className="text-[13px] text-muted">Sem telefone cadastrado</span>}
                   </div>
+                  <p className="text-[13px] text-muted">
+                    Vendedor: <span className="text-neutral-700">{order.seller ?? "Não informado"}</span>
+                  </p>
                   {order.notes ? (
                     <div className="rounded-xl bg-mist px-4 py-3">
                       <p className="mb-1 flex items-center gap-1.5 text-[11px] uppercase tracking-[0.16em] text-muted">
@@ -619,6 +623,7 @@ function Card({
 function EditCustomer({ order, onCancel, onSaved }: { order: Detail; onCancel: () => void; onSaved: () => void }) {
   const [name, setName] = useState(order.customerName);
   const [phone, setPhone] = useState(formatPhone(order.phone));
+  const [seller, setSeller] = useState(order.seller ?? "");
   const [notes, setNotes] = useState(order.notes);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -631,7 +636,7 @@ function EditCustomer({ order, onCancel, onSaved }: { order: Detail; onCancel: (
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await updateCustomerAction(order.id, { customerName: name, phone, notes });
+          const r = await updateCustomerAction(order.id, { customerName: name, phone, seller: seller || null, notes });
           if (r.ok) onSaved();
           else setError(r.error);
         });
@@ -640,6 +645,13 @@ function EditCustomer({ order, onCancel, onSaved }: { order: Detail; onCancel: (
     >
       <input value={name} onChange={(e) => setName(e.target.value)} className="field" placeholder="Nome" aria-label="Nome" />
       <input value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} className="field" type="tel" inputMode="tel" placeholder="Telefone (opcional)" aria-label="Telefone (opcional)" />
+      <label className="block">
+        <span className="field-label">Vendedor (opcional)</span>
+        <select value={seller} onChange={(e) => setSeller(e.target.value)} className="field">
+          <option value="">Selecione</option>
+          {SELLERS.map((person) => <option key={person} value={person}>{person}</option>)}
+        </select>
+      </label>
       <textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="field" rows={3} placeholder="Observação" aria-label="Observação" />
       {error && <p className="text-[13px] text-alert">{error}</p>}
       <div className="flex justify-end gap-2">

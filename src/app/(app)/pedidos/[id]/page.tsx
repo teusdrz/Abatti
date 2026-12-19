@@ -20,6 +20,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         number: order.number,
         customerName: order.customerName,
         phone: order.phone,
+        seller: order.seller,
         notes: order.notes ?? "",
         totalCents: order.totalCents,
         paymentType: order.paymentType,
